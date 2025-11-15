@@ -1,0 +1,15 @@
+CLASS SafetyTrip(Exception)
+
+CLASS SafetyManager(pins:Pins, safety:Safety):
+  FIELDS:
+    estop?: gpiozero.Button (pull_up = safety.estop_is_active_low)
+    door?: gpiozero.Button  (pull_up = True)
+    last_sensor_ok_ts: float
+METHOD heartbeat_sensor_ok(): last_sensor_ok_ts = now
+METHOD check(temp?:float, rh?:float):
+  IF estop exists AND estop pressed equals active-low state: RAISE SafetyTrip("E-STOP")
+  IF door exists AND door_required_closed AND door not pressed: RAISE SafetyTrip("Door open")
+  IF temp present AND temp > max_temp_c: RAISE SafetyTrip("Over-temperature")
+  IF rh present AND rh > max(max_humidity, 100): RAISE SafetyTrip("Over-humidity")
+  IF now - last_sensor_ok_ts > sensor_timeout_s: RAISE SafetyTrip("Sensor timeout")
+

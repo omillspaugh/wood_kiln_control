@@ -1,0 +1,90 @@
+CLASS KilnController(cfg:Config):
+  FIELDS:
+    sensors = SensorManager(cfg.sensors)
+    acts    = ActuatorManager(cfg.pins)
+    safety  = SafetyManager(cfg.pins, cfg.safety)
+    display = DisplayManager(cfg.display)
+    schedule= Schedule(cfg.schedule)
+    pid_t   = PID(cfg.pid_temp...)
+    mode    = "idle"
+    last_log_ts = 0
+    state_lock = threading.Lock()
+    state_cache: dict
+METHOD __init__():
+  ENSURE path for log exists; CREATE CSV header if not present
+METHOD _log(row:list):
+  APPEND row to CSV
+METHOD start():
+  schedule.start(); mode="running"
+METHOD pause():
+  IF mode=="running": schedule.pause(true); mode="paused"
+  ELIF mode=="paused": schedule.pause(false); mode="running"
+METHOD stop():
+  schedule.stop(); mode="idle"
+  acts.heater(False); acts.fan(0.0); acts.dehumidifier(False); acts.vent(False)
+  pid_t.reset()
+METHOD _publish_state(t, rh, heater_duty, fan_duty, step_idx, step_name, sp_t, sp_rh):
+  LOCK state_lock; update state_cache with all fields (temps, RH, actuator state, mode, step info, setpoints)
+METHOD ctx_accessor(kind=None, arg=None):
+  IF kind is None: RETURN COPY of state_cache
+  IF kind=="schedule": RETURN serialized cfg.schedule
+  IF kind=="cmd":
+    SWITCH arg: "start"/"pause"/"stop" -> call methods; return {"mode":mode}
+    ELSE: return {}
+MAIN loop() [runs forever]:
+  WHILE True:
+    (t_c, rh) = sensors.read()
+    IF t_c or rh present: safety.heartbeat_sensor_ok()
+    TRY: safety.check(t_c, rh)
+    EXCEPT SafetyTrip as trip:
+      acts.heater(False); acts.dehumidifier(False); acts.vent(True)    // why: evacuate hot/moist air
+      acts.buzz(True, 0.4)
+      mode = "FAULT: " + trip.message
+      _publish_state(t_c, rh, 0.0, 0.0, None, None, None, None)
+      SLEEP sample_time; CONTINUE
+
+    IF mode == "running":
+      (sp_t, sp_rh) = schedule.setpoints()
+      heater_duty = pid_t.compute(sp_t, t_c if t_c is not None else sp_t)
+      heater_on = heater_duty > 0.5               // time-proportioning proxy (simplified)
+      acts.heater(heater_on)
+      acts.fan(0.6)                                // fixed airflow; configurable later
+      // RH control with hysteresis
+      dehum=false; vent=false
+      IF rh and sp_rh:
+        IF rh > sp_rh + 2: dehum=true; vent=true
+        ELIF rh < sp_rh - 2: dehum=false; vent=false
+      acts.dehumidifier(dehum); acts.vent(vent)
+      step_info = schedule.status(); step_idx=step_info.step_idx; step_name=step_info.step?.name
+      _publish_state(t_c, rh, heater_duty, acts.state.fan_duty, step_idx, step_name, sp_t, sp_rh)
+      display.render(
+        line1=FORMAT "T {t_c:.1f}C SP {sp_t:.1f}C" OR "T --",
+        line2=FORMAT "RH {rh:.1f}% SP {sp_rh:.1f}%" OR "RH --",
+        line3=FORMAT "Step {step_idx} {step_name}" OR "No step",
+        line4=FORMAT "H:{ON/off} F:{duty%} D:{ON/off}"
+      )
+      IF now - last_log_ts > 10s:
+        last_log_ts = now
+        _log([ts, t_c, rh, sp_t, sp_rh, heater_on, acts.state.fan_duty, dehum, vent, mode, step_name or ""])
+    ELSE:
+      // idle/paused
+      acts.heater(False)
+      acts.fan(0.2 if mode=="paused" else 0.0)
+      acts.dehumidifier(False)
+      acts.vent(False)
+      _publish_state(t_c, rh, 0.0, acts.state.fan_duty, None, None, None, None)
+      display.render(mode, FORMAT "T {t_c}C RH {rh}%", "Press Start in WebUI", current_time)
+    SLEEP cfg.pid_temp.sample_time
+
+FUNCTION run(config_path):
+  cfg = load_config(config_path)
+  ctl = KilnController(cfg)
+  IF cfg.webui.enable:
+    app = create_app(ctl.ctx_accessor)
+    START daemon thread to app.run(host, port, debug=False, reloader=False)
+  TRY: ctl.loop()
+  EXCEPT KeyboardInterrupt: ctl.stop()
+
+ENTRYPOINT:
+  PARSE -c/--config with default "config.yaml"
+  run(args.config)

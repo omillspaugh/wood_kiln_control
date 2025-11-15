@@ -1,0 +1,8 @@
+[Unit] After=network.target
+[Service]
+  ExecStart=/usr/bin/python3 -m kiln.main -c /home/pi/kiln/config.yaml
+  WorkingDirectory=/home/pi/kiln
+  User=pi
+  Restart=on-failure
+  Environment=W1Therm=w1-gpio     // for 1-Wire DS18B20
+[Install] WantedBy=multi-user.target

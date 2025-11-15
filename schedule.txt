@@ -1,0 +1,28 @@
+CLASS Schedule(steps:[ScheduleStep]):
+  FIELDS: start_ts?:float, paused:bool=false, pause_ts:float
+METHOD start():
+  start_ts = now; paused=false
+METHOD pause(yes:bool):
+  IF yes AND !paused: paused=true; pause_ts=now
+  ELIF !yes AND paused: start_ts += (now - pause_ts); paused=false
+METHOD stop():
+  start_ts=None; paused=false
+METHOD status() -> dict:
+  IF start_ts is None: RETURN {state:"idle"}
+  IF paused: RETURN {state:"paused"}
+  elapsed = now - start_ts
+  accum = 0
+  FOR idx, step in enumerate(steps):
+    IF elapsed < accum + step.duration_s:
+      in_step = elapsed - accum
+      left = step.duration_s - in_step
+      RETURN {state:"running", step_idx:idx, step:step, time_in_step:in_step, time_left:left}
+    accum += step.duration_s
+  RETURN {state:"done"}
+METHOD setpoints() -> (sp_temp_c, sp_rh):
+  s = status()
+  IF s.state!="running": RETURN (steps[0].temp_set_c, steps[0].rh_set)
+  st = s.step; t = s.time_in_step
+  temp = st.temp_set_c + (st.temp_ramp_c_per_hr / 3600) * t
+  rh   = st.rh_set + (st.rh_ramp_per_hr / 3600) * t
+  RETURN (temp, rh)

@@ -1,0 +1,24 @@
+DEFINE dataclasses:
+  Pins { heater_ssr:int, fan_pwm?:int, fan_relay?:int, dehumidifier_relay?:int, vent_relay?:int, buzzer?:int, estop_in?:int, door_switch_in?:int }
+  
+  Safety { max_temp_c:float, max_humidity:float, min_humidity:float, sensor_timeout_s:float, estop_is_active_low:bool, door_required_closed:bool }
+  
+  PIDConf { kp:float, ki:float, kd:float, sample_time:float, out_min:float, out_max:float }
+  
+  ScheduleStep { name:str, duration_s:int, temp_set_c:float, rh_set:float, temp_ramp_c_per_hr:float, rh_ramp_per_hr:float }
+  
+  DisplayConf { type:["ssd1306","lcd1602","none"], i2c_bus:int, width:int, height:int, address:int }
+  
+  SensorsConf { temp_primary:["ds18b20","bme280","sht31d","dht22"], humidity_primary:["bme280","sht31d","dht22","none"], i2c_bus:int, dht_pin?:int }
+  
+  LoggingConf { csv_path:str, rotation_mb:int }
+  
+  WebUIConf { host:str, port:int, enable:bool }
+  
+  Config { pins:Pins, safety:Safety, pid_temp:PIDConf, schedule:[ScheduleStep], display:DisplayConf, sensors:SensorsConf, logging:LoggingConf, webui:WebUIConf }
+
+FUNCTION load_config(path):
+  READ yaml
+  VALIDATE required sections/fields
+  COERCE to dataclasses
+  RETURN Config

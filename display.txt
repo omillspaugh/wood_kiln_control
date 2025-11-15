@@ -1,0 +1,15 @@
+CLASS DisplayManager(conf:DisplayConf):
+  FIELDS: type, initialized=false, ssd1306?:driver, PIL handles, font
+METHOD __init__(conf):
+  IF type=="none": RETURN
+  TRY:
+    IF "ssd1306":
+      OPEN I2C; create SSD1306 instance; load default font; initialized=true
+    ELIF "lcd1602":
+      (OPTIONAL) init backpack library or fallback to none if not available
+  EXCEPT: type="none"
+METHOD render(line1, line2, line3="", line4=""):
+  IF type!="ssd1306": RETURN
+  CLEAR display buffer
+  DRAW 4 lines of text at 0,16,32,48
+  SHOW

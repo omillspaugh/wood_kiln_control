@@ -1,0 +1,25 @@
+CLASS ActuatorError(Exception)
+
+DATACLASS ActuatorsState { heater_on:bool, fan_duty:float, dehum_on:bool, vent_on:bool }
+
+CLASS ActuatorManager(pins:Pins):
+  FIELDS:
+    heater: gpiozero.LED
+    fan_pwm?: gpiozero.PWMLED
+    fan_relay?: gpiozero.LED
+    dehum?: gpiozero.LED
+    vent?: gpiozero.LED
+    buzzer?: gpiozero.LED
+    state: ActuatorsState
+METHOD heater(on:bool):
+  SET GPIO; state.heater_on = on
+METHOD fan(duty:float[0..1]):
+  IF fan_pwm: set .value = duty
+  ELSE IF fan_relay: ON if duty >= 0.5 else OFF
+  state.fan_duty = duty
+METHOD dehumidifier(on:bool):
+  IF exists: set; state.dehum_on = on
+METHOD vent(on:bool):
+  IF exists: set; state.vent_on = on
+METHOD buzz(on:bool, seconds:float=0.5):
+  IF buzzer exists AND on: ON; sleep(seconds); OFF

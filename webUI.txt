@@ -1,0 +1,12 @@
+FUNCTION create_app(ctx_accessor):
+  CREATE Flask app
+  ROUTE GET "/" -> render minimal HTML+JS:
+    - shows live values pulled from "/api/state" every 1s
+    - buttons POST to /api/start /api/pause /api/stop
+    - shows schedule JSON from "/api/schedule"
+  ROUTE GET "/api/state" -> jsonify(ctx_accessor())
+  ROUTE GET "/api/schedule" -> jsonify(ctx_accessor("schedule"))
+  ROUTE POST "/api/start" -> ctx_accessor("cmd","start"); jsonify(ok:true)
+  ROUTE POST "/api/pause" -> ctx_accessor("cmd","pause"); jsonify(ok:true)
+  ROUTE POST "/api/stop" -> ctx_accessor("cmd","stop"); jsonify(ok:true)
+  RETURN app
